@@ -40,7 +40,8 @@ const PoolCardSimple = ({
   userAddress: `0x${string}`;
 }) => {
   const { metadata } = usePoolMetadata(poolAddress);
-  const { state: poolState } = usePoolState(poolAddress);
+  const rawPool = usePoolState(poolAddress);
+  const poolState = rawPool.state as any;
   const { bullShares, bearShares } = useGetUserShares(poolAddress, userAddress);
 
   const isExpired = metadata?.expiry
@@ -105,45 +106,9 @@ const PoolCardSimple = ({
         </div>
       )}
 
-      {poolState && poolState.tvl > BigInt(0) && (
-        <div className="bg-gray-50 rounded-lg p-2 mb-2">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] text-gray-600">TVL</span>
-            <span className="text-xs font-bold text-black">
-              {Number(formatEther(poolState.tvl)).toFixed(3)} ETH
-            </span>
-          </div>
+      {null}
 
-          <div className="h-1.5 flex rounded-full overflow-hidden bg-gray-200">
-            <div
-              className="bg-green-500"
-              style={{
-                width: `${
-                  Number(poolState.tvl) > 0
-                    ? (Number(poolState.bullReserve) / Number(poolState.tvl)) *
-                      100
-                    : 50
-                }%`,
-              }}
-            />
-            <div
-              className="bg-red-500"
-              style={{
-                width: `${
-                  Number(poolState.tvl) > 0
-                    ? (Number(poolState.bearReserve) / Number(poolState.tvl)) *
-                      100
-                    : 50
-                }%`,
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {!isExpired &&
-        metadata?.expiry &&
-        typeof metadata.expiry === "bigint" && (
+      {!isExpired && typeof metadata?.expiry === "bigint" ? (
           <div className="flex items-center justify-between text-[10px] text-gray-600 bg-gray-50 px-2 py-1 rounded-lg">
             <div className="flex items-center gap-1">
               <Clock className="h-2.5 w-2.5" />
@@ -151,7 +116,7 @@ const PoolCardSimple = ({
             </div>
             <CountdownCompact expiry={metadata.expiry} />
           </div>
-        )}
+        ) : null}
     </div>
   );
 };

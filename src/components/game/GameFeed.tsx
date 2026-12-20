@@ -116,8 +116,8 @@ const PoolCard = ({
                     Target:{" "}
                     <span className="font-semibold text-black">
                       $
-                      {metadata?.targetPrice
-                        ? formatUSDPrice(metadata.targetPrice)
+                      {metadata?.targetPrice !== undefined && metadata?.targetPrice !== null
+                        ? formatUSDPrice(Number(metadata.targetPrice))
                         : "—"}
                     </span>
                   </p>
@@ -228,8 +228,8 @@ const PoolCard = ({
             Target:{" "}
             <span className="font-semibold text-black">
               $
-              {metadata?.targetPrice
-                ? (Number(metadata.targetPrice) / 1e8).toLocaleString()
+              {metadata?.targetPrice !== undefined && metadata?.targetPrice !== null
+                ? Number(metadata.targetPrice).toLocaleString()
                 : "—"}
             </span>
           </p>
@@ -324,17 +324,13 @@ const MetadataLoader = ({
     if (metadata) {
       onMetadataUpdate(address, metadata);
     }
-  }, [address, metadata ? JSON.stringify(metadata) : null, onMetadataUpdate]);
+  }, [address, metadata, onMetadataUpdate]);
 
   useEffect(() => {
     if (poolState) {
       onPoolStateUpdate(address, poolState);
     }
-  }, [
-    address,
-    poolState ? JSON.stringify(poolState) : null,
-    onPoolStateUpdate,
-  ]);
+  }, [address, poolState, onPoolStateUpdate]);
 
   return null;
 };
@@ -349,7 +345,7 @@ export const PredictionPoolsFeed = () => {
     "newest" | "oldest" | "volume" | "ending_soon"
   >("newest");
   const [searchQuery, setSearchQuery] = useState("");
-  const { allPools, isLoading } = useAllPools();
+  const { allPools, isLoading, isSupportedNetwork } = useAllPools();
   const router = useRouter();
 
   const [metadataMap, setMetadataMap] = useState<Record<string, any>>({});
@@ -357,26 +353,17 @@ export const PredictionPoolsFeed = () => {
 
   const handleMetadataUpdate = useCallback((address: string, metadata: any) => {
     setMetadataMap((prev) => {
-      const prevMetadata = prev[address];
-      if (JSON.stringify(prevMetadata) === JSON.stringify(metadata)) {
-        return prev;
-      }
+      if (prev[address] === metadata) return prev;
       return { ...prev, [address]: metadata };
     });
   }, []);
 
-  const handlePoolStateUpdate = useCallback(
-    (address: string, poolState: any) => {
-      setPoolStateMap((prev) => {
-        const prevState = prev[address];
-        if (JSON.stringify(prevState) === JSON.stringify(poolState)) {
-          return prev;
-        }
-        return { ...prev, [address]: poolState };
-      });
-    },
-    []
-  );
+  const handlePoolStateUpdate = useCallback((address: string, poolState: any) => {
+    setPoolStateMap((prev) => {
+      if (prev[address] === poolState) return prev;
+      return { ...prev, [address]: poolState };
+    });
+  }, []);
 
   const perPage = 5;
 
@@ -501,6 +488,17 @@ export const PredictionPoolsFeed = () => {
         <div className="text-center">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-2 border-gray-200 border-t-black" />
           <p className="mt-4 text-gray-700">Loading prediction pools...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isSupportedNetwork) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-xl font-semibold text-black mb-2">Unsupported network</h2>
+          <p className="text-gray-700">Switch to a supported network to load pools.</p>
         </div>
       </div>
     );

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAccount, useWaitForTransactionReceipt } from "wagmi";
+import { isAddress } from "viem";
 import {
   usePoolMetadata,
   useGetUserShares,
@@ -23,6 +24,7 @@ import {
   usePoolState,
   useTotalShares,
 } from "@/lib/web3/pool";
+import { useIsPool } from "@/lib/web3/factory";
 import NotFoundPool from "@/components/game/NotFoundPool";
 import { TransactionModal } from "@/components/modals";
 import { formatEther } from "viem/utils";
@@ -38,33 +40,34 @@ export default function ClaimPage() {
   const [txDescription, setTxDescription] = useState<string | undefined>();
 
   const searchParams = useSearchParams();
-  const contract = searchParams.get("contract") as `0x${string}` | null;
+  const contractParam = searchParams.get("contract");
+  const contract =
+    contractParam && isAddress(contractParam) ? (contractParam as `0x${string}`) : undefined;
+  const hasValidAddress = Boolean(contract);
+  const { isPool, isLoading: isPoolLoading, isError: isPoolError } = useIsPool(contract);
   const { address: userAddress } = useAccount();
   const router = useRouter();
 
-  const { metadata, refetch: refetchMetadata } = usePoolMetadata(
-    contract || "0x0000000000000000000000000000000000000000"
+  const { metadata, refetch: refetchMetadata, isLoading: isMetadataLoading, isError: isMetadataError } = usePoolMetadata(
+    isPool ? contract : undefined
   );
 
   const {
     bullShares,
     bearShares,
     refetch: refetchShares,
-  } = useGetUserShares(
-    contract || "0x0000000000000000000000000000000000000000",
-    userAddress || "0x0000000000000000000000000000000000000000"
-  );
+  } = useGetUserShares(isPool ? contract : undefined, userAddress);
 
   const { state: poolState, refetch: refetchPoolState } = usePoolState(
-    contract || "0x0000000000000000000000000000000000000000"
+    isPool ? contract : undefined
   );
 
   const { totalBullShares, totalBearShares } = useTotalShares(
-    contract || "0x0000000000000000000000000000000000000000"
+    isPool ? contract : undefined
   );
 
   const { takeSnapshot, claimBull, claimBear } = usePoolWrites(
-    contract || "0x0000000000000000000000000000000000000000"
+    isPool ? contract : undefined
   );
 
   const {
@@ -90,10 +93,10 @@ export default function ClaimPage() {
   }, [isConfirming, isConfirmed, isErrored, receiptError]);
 
   useEffect(() => {
-    if (!contract) {
+    if (!contractParam) {
       router.push("/app");
     }
-  }, [contract, router]);
+  }, [contractParam, router]);
 
   const isExpired = metadata?.expiry
     ? Number(metadata.expiry) < Math.floor(Date.now() / 1000)
@@ -105,7 +108,7 @@ export default function ClaimPage() {
     }
   }, [metadata, isExpired, contract, router]);
 
-  if (!contract) {
+  if (!contractParam) {
     return (
       <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center">
         <div className="text-center">
@@ -113,6 +116,43 @@ export default function ClaimPage() {
         </div>
       </div>
     );
+  }
+
+  if (!hasValidAddress) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-xl font-semibold text-black mb-2">Invalid pool address</h2>
+          <p className="text-gray-700">The contract address in this link is not a valid Ethereum address.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPoolLoading) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Checking pool...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPoolError) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-xl font-semibold text-black mb-2">Could not load pool</h2>
+          <p className="text-gray-700">There was a problem reading this contract. Please check your network and try again.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPool === false) {
+    return <NotFoundPool />;
   }
 
   const refetchAllData = async () => {
@@ -126,28 +166,27 @@ export default function ClaimPage() {
     }
   };
 
-  const snapshotTaken = metadata?.snapshotTaken || false;
+  const snapshotTaken = Boolean(metadata?.snapshotTaken);
   const isCreator =
     userAddress && metadata?.creator
       ? userAddress.toLowerCase() === metadata.creator.toLowerCase()
       : false;
 
-  const targetPriceUSD = metadata?.targetPrice
+  const targetPriceUSD = metadata?.targetPrice !== undefined && metadata?.targetPrice !== null
     ? Number(metadata.targetPrice)
     : 0;
-  const snapshotPriceRaw = metadata?.snapshotPrice
+  const snapshotPriceRaw = metadata?.snapshotPrice !== undefined && metadata?.snapshotPrice !== null
     ? Number(metadata.snapshotPrice)
     : 0;
-  const currentPriceRaw = metadata?.latestPrice
+  const currentPriceRaw = metadata?.latestPrice !== undefined && metadata?.latestPrice !== null
     ? Number(metadata.latestPrice)
     : 0;
 
   const snapshotPriceUSD = snapshotPriceRaw / 1e8;
   const currentPriceUSD = currentPriceRaw / 1e8;
 
-  const bullWins = snapshotTaken
-    ? snapshotPriceUSD > targetPriceUSD
-    : currentPriceUSD > targetPriceUSD;
+  const winnerKnown = snapshotTaken;
+  const bullWins = winnerKnown ? snapshotPriceUSD > targetPriceUSD : false;
 
   const formatChainlinkPrice = (priceRaw: number) => {
     if (!priceRaw || priceRaw === 0) return "0.00";
@@ -167,10 +206,12 @@ export default function ClaimPage() {
 
   const userHasBullShares = bullShares > BigInt(0);
   const userHasBearShares = bearShares > BigInt(0);
-  const userWon = bullWins ? userHasBullShares : userHasBearShares;
-  const userLost = bullWins
-    ? userHasBearShares && !userHasBullShares
-    : userHasBullShares && !userHasBearShares;
+  const userWon = winnerKnown && (bullWins ? userHasBullShares : userHasBearShares);
+  const userLost =
+    winnerKnown &&
+    (bullWins
+      ? userHasBearShares && !userHasBullShares
+      : userHasBullShares && !userHasBearShares);
 
   const totalBull = poolState?.bullReserve || BigInt(0);
   const totalBear = poolState?.bearReserve || BigInt(0);
@@ -238,16 +279,23 @@ export default function ClaimPage() {
     setTxError(undefined);
   };
 
-  if (metadata === null) {
-    return <NotFoundPool />;
-  }
-
-  if (!metadata) {
+  if (isMetadataLoading || (!metadata && !isMetadataError)) {
     return (
       <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900 mx-auto"></div>
           <p className="mt-4 text-gray-600">Loading pool data...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isMetadataError || !metadata) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-xl font-semibold text-black mb-2">Could not load pool data</h2>
+          <p className="text-gray-700">The pool exists, but its data could not be read right now.</p>
         </div>
       </div>
     );
@@ -296,20 +344,22 @@ export default function ClaimPage() {
               <div className="flex items-center gap-3 mb-5">
                 <div
                   className={`w-12 h-12 rounded-xl flex items-center justify-center ${
-                    bullWins ? "bg-green-100" : "bg-red-100"
+                    !winnerKnown ? "bg-gray-100" : bullWins ? "bg-green-100" : "bg-red-100"
                   }`}
                 >
                   <Trophy
                     className={`h-6 w-6 ${
-                      bullWins ? "text-green-600" : "text-red-600"
+                      !winnerKnown ? "text-gray-600" : bullWins ? "text-green-600" : "text-red-600"
                     }`}
                   />
                 </div>
                 <div>
                   <h2 className="text-2xl font-bold text-black">
-                    {bullWins ? "🐂 BULL" : "🐻 BEAR"} WINS!
+                    {winnerKnown ? `${bullWins ? "🐂 BULL" : "🐻 BEAR"} WINS!` : "Winner not finalized yet"}
                   </h2>
-                  <p className="text-sm text-gray-600">Pool has concluded</p>
+                  <p className="text-sm text-gray-600">
+                    {winnerKnown ? "Pool has concluded" : "Take a snapshot to confirm the final result"}
+                  </p>
                 </div>
               </div>
 
@@ -391,12 +441,12 @@ export default function ClaimPage() {
                   {formatChainlinkPrice(currentPriceRaw)})
                 </p>
                 <p className="font-mono mt-2 text-blue-700">
-                  Comparing: ${snapshotPriceUSD.toFixed(2)} &gt; $
-                  {targetPriceUSD.toFixed(2)} ={" "}
-                  {snapshotPriceUSD > targetPriceUSD ? "true" : "false"}
+                  {winnerKnown
+                    ? `Comparing: $${snapshotPriceUSD.toFixed(2)} > $${targetPriceUSD.toFixed(2)} = ${snapshotPriceUSD > targetPriceUSD ? "true" : "false"}`
+                    : "Winner will be calculated from the snapshot price once it is taken."}
                 </p>
                 <p className="font-mono font-bold text-blue-900">
-                  Winner: {bullWins ? "BULL 🐂" : "BEAR 🐻"}
+                  Winner: {winnerKnown ? (bullWins ? "BULL 🐂" : "BEAR 🐻") : "Pending snapshot"}
                 </p>
               </div>
             </div>
@@ -534,8 +584,7 @@ export default function ClaimPage() {
                       hasClaimableRewards ? "text-gray-600" : "text-gray-500"
                     }`}
                   >
-                    Your {bullWins ? "BULL" : "BEAR"}{" "}
-                    {hasClaimableRewards ? "Winnings" : "Position"}
+                    {winnerKnown ? `Your ${bullWins ? "BULL" : "BEAR"} ${hasClaimableRewards ? "Winnings" : "Position"}` : "Your position"}
                   </p>
                   <p
                     className={`text-3xl font-bold ${

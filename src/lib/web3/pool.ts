@@ -11,89 +11,115 @@ export function usePoolMetadata(address?: `0x${string}`) {
     abi,
     address,
     functionName: "tokenPair",
+    query: { enabled },
   });
 
   const targetPriceQuery = useReadContract({
     abi,
     address,
     functionName: "targetPrice",
+    query: { enabled },
   });
 
   const expiryQuery = useReadContract({
     abi,
     address,
     functionName: "expiry",
+    query: { enabled },
   });
 
   const rampStartQuery = useReadContract({
     abi,
     address,
     functionName: "rampStart",
+    query: { enabled },
   });
 
   const creatorFeeQuery = useReadContract({
     abi,
     address,
     functionName: "creatorFee",
+    query: { enabled },
   });
 
   const snapshotPriceQuery = useReadContract({
     abi,
     address,
     functionName: "snapshotPrice",
+    query: { enabled },
   });
 
   const snapshotTakenQuery = useReadContract({
     abi,
     address,
     functionName: "snapshotTaken",
+    query: { enabled },
   });
 
   const latestPriceQuery = useReadContract({
     abi,
     address,
     functionName: "getLatestPrice",
+    query: { enabled },
   });
 
   const currentFeeQuery = useReadContract({
     abi,
     address,
     functionName: "fee",
-  });
-
-  const initializedQuery = useReadContract({
-    abi,
-    address,
-    functionName: "initialized",
+    query: { enabled },
   });
 
   const creatorQuery = useReadContract({
     abi,
     address,
     functionName: "creator",
+    query: { enabled },
   });
 
   const protocolFeeRecipientQuery = useReadContract({
     abi,
     address,
     functionName: "protocolFeeRecipient",
+    query: { enabled },
   });
 
   const createdAtQuery = useReadContract({
     abi,
     address,
     functionName: "createdAt",
+    query: { enabled },
   });
 
+  const queries = [
+    tokenPairQuery,
+    targetPriceQuery,
+    expiryQuery,
+    rampStartQuery,
+    creatorFeeQuery,
+    snapshotPriceQuery,
+    snapshotTakenQuery,
+    latestPriceQuery,
+    currentFeeQuery,
+    creatorQuery,
+    protocolFeeRecipientQuery,
+    createdAtQuery,
+  ];
+
+  const isLoading = enabled && queries.some((q) => q.isLoading);
+  const isError = queries.some((q) => q.isError);
+
+  const hasRequiredData =
+    tokenPairQuery.data !== undefined &&
+    targetPriceQuery.data !== undefined &&
+    expiryQuery.data !== undefined &&
+    rampStartQuery.data !== undefined &&
+    creatorFeeQuery.data !== undefined &&
+    latestPriceQuery.data !== undefined;
+
   return {
-    metadata:
-      tokenPairQuery.data &&
-        targetPriceQuery.data &&
-        expiryQuery.data &&
-        rampStartQuery.data &&
-        creatorFeeQuery.data &&
-        latestPriceQuery.data
-        ? {
+    metadata: hasRequiredData
+      ? {
           tokenPair: tokenPairQuery.data,
           targetPrice: targetPriceQuery.data,
           expiry: expiryQuery.data,
@@ -103,21 +129,15 @@ export function usePoolMetadata(address?: `0x${string}`) {
           currentFee: currentFeeQuery.data,
           snapshotPrice: snapshotPriceQuery.data,
           snapshotTaken: snapshotTakenQuery.data,
-          initialized: initializedQuery.data,
           creator: creatorQuery.data as `0x${string}` | undefined,
           protocolFeeRecipient: protocolFeeRecipientQuery.data as `0x${string}` | undefined,
           createdAt: createdAtQuery.data,
         }
-        : null,
+      : null,
+    isLoading,
+    isError,
     refetch: async () => {
-      await tokenPairQuery.refetch();
-      await targetPriceQuery.refetch();
-      await expiryQuery.refetch();
-      await snapshotPriceQuery.refetch();
-      await snapshotTakenQuery.refetch();
-      await latestPriceQuery.refetch();
-      await currentFeeQuery.refetch();
-      await creatorQuery.refetch();
+      await Promise.all(queries.map((q) => q.refetch()));
     },
   };
 }
@@ -132,6 +152,7 @@ export function useGetUserShares(address?: `0x${string}`, user?: string) {
     address,
     functionName: "bullShares",
     args: user ? [user] : undefined,
+    query: { enabled },
   });
 
   const bearSharesQuery = useReadContract({
@@ -139,39 +160,41 @@ export function useGetUserShares(address?: `0x${string}`, user?: string) {
     address,
     functionName: "bearShares",
     args: user ? [user] : undefined,
+    query: { enabled },
   });
 
   return {
     bullShares: (bullSharesQuery.data as bigint) || BigInt(0),
     bearShares: (bearSharesQuery.data as bigint) || BigInt(0),
     refetch: async () => {
-      await bullSharesQuery.refetch();
-      await bearSharesQuery.refetch();
+      await Promise.all([bullSharesQuery.refetch(), bearSharesQuery.refetch()]);
     },
   };
 }
 
-// ========== TOTAL SHARES (NEW) ==========
+// ========== TOTAL SHARES ==========
 
 export function useTotalShares(address?: `0x${string}`) {
+  const enabled = !!address && address.startsWith("0x");
   const totalBullSharesQuery = useReadContract({
     abi,
     address,
     functionName: "totalBullShares",
+    query: { enabled },
   });
 
   const totalBearSharesQuery = useReadContract({
     abi,
     address,
     functionName: "totalBearShares",
+    query: { enabled },
   });
 
   return {
     totalBullShares: (totalBullSharesQuery.data as bigint) || BigInt(0),
     totalBearShares: (totalBearSharesQuery.data as bigint) || BigInt(0),
     refetch: async () => {
-      await totalBullSharesQuery.refetch();
-      await totalBearSharesQuery.refetch();
+      await Promise.all([totalBullSharesQuery.refetch(), totalBearSharesQuery.refetch()]);
     },
   };
 }
@@ -179,28 +202,33 @@ export function useTotalShares(address?: `0x${string}`) {
 // ========== TOKEN PRICES ==========
 
 export function useTokenPrices(address?: `0x${string}`) {
+  const enabled = !!address && address.startsWith("0x");
   const priceBuyBullQuery = useReadContract({
     abi,
     address,
     functionName: "priceBuyBull",
+    query: { enabled },
   });
 
   const priceBuyBearQuery = useReadContract({
     abi,
     address,
     functionName: "priceBuyBear",
+    query: { enabled },
   });
 
   const priceSellBullQuery = useReadContract({
     abi,
     address,
     functionName: "priceSellBull",
+    query: { enabled },
   });
 
   const priceSellBearQuery = useReadContract({
     abi,
     address,
     functionName: "priceSellBear",
+    query: { enabled },
   });
 
   return {
@@ -209,43 +237,55 @@ export function useTokenPrices(address?: `0x${string}`) {
     priceSellBull: (priceSellBullQuery.data as bigint) || BigInt(0),
     priceSellBear: (priceSellBearQuery.data as bigint) || BigInt(0),
     refetch: async () => {
-      await priceBuyBullQuery.refetch();
-      await priceBuyBearQuery.refetch();
-      await priceSellBullQuery.refetch();
-      await priceSellBearQuery.refetch();
+      await Promise.all([
+        priceBuyBullQuery.refetch(),
+        priceBuyBearQuery.refetch(),
+        priceSellBullQuery.refetch(),
+        priceSellBearQuery.refetch(),
+      ]);
     },
   };
 }
 
 // ========== POOL STATE ==========
 
-export function usePoolState(address?: `0x${string}`) {
+export function usePoolState(address?: `0x${string}`): {
+  state: {
+    bullReserve: bigint;
+    bearReserve: bigint;
+    bullPrice: bigint;
+    bearPrice: bigint;
+    currentFee: bigint;
+    tvl: bigint;
+  } | null;
+  isLoading: boolean;
+  refetch: () => Promise<unknown>;
+} {
+  const enabled = !!address && address.startsWith("0x");
   const poolStateQuery = useReadContract({
     abi,
     address,
     functionName: "getPoolState",
+    query: { enabled },
   });
 
-  if (!poolStateQuery.data) {
-    return {
-      state: null,
-      isLoading: poolStateQuery.isLoading,
-      refetch: poolStateQuery.refetch,
-    };
-  }
+  const data = poolStateQuery.data as
+    | [bigint, bigint, bigint, bigint, bigint, bigint]
+    | undefined;
 
-  const [bullReserve, bearReserve, bullPrice, bearPrice, currentFee, tvl] =
-    poolStateQuery.data as [bigint, bigint, bigint, bigint, bigint, bigint];
+  const state = data
+    ? {
+        bullReserve: data[0],
+        bearReserve: data[1],
+        bullPrice: data[2],
+        bearPrice: data[3],
+        currentFee: data[4],
+        tvl: data[5],
+      }
+    : null;
 
   return {
-    state: {
-      bullReserve,
-      bearReserve,
-      bullPrice,
-      bearPrice,
-      currentFee,
-      tvl,
-    },
+    state,
     isLoading: poolStateQuery.isLoading,
     refetch: poolStateQuery.refetch,
   };
@@ -259,12 +299,14 @@ export function useUserPosition(
   side?: "BULL" | "BEAR"
 ) {
   const sideEnum = side === "BULL" ? 0 : 1;
+  const enabled = !!address && !!user && !!side;
 
   const positionQuery = useReadContract({
     abi,
     address,
     functionName: "getUserPosition",
     args: user && side ? [user, sideEnum] : undefined,
+    query: { enabled },
   });
 
   if (!positionQuery.data) {
@@ -283,10 +325,12 @@ export function useUserPosition(
 // ========== TVL ==========
 
 export function usePoolTVL(address?: `0x${string}`) {
+  const enabled = !!address && address.startsWith("0x");
   const tvlQuery = useReadContract({
     abi,
     address,
     functionName: "getTVL",
+    query: { enabled },
   });
 
   return {

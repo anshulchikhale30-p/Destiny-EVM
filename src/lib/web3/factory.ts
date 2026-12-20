@@ -3,37 +3,18 @@ import PredictionFactoryAbi from "@/lib/contracts/abi/PredictionFactory.json" as
 import { FACTORY_ADDRESSES } from "../contracts/addresses";
 import { parseEther } from "viem/utils";
 
-// ---------- 🔹 Get correct factory address for the connected network ----------
-function useFactoryAddress(): `0x${string}` {
+// ---------- Get factory address for the connected network ----------
+export function useFactoryAddress(): `0x${string}` | undefined {
   const chainId = useChainId();
-  if (!chainId)
-    throw new Error(
-      "Chain ID is undefined. Please connect to a supported network."
-    );
-
-  const factoryAddress = FACTORY_ADDRESSES[chainId];
-  if (!factoryAddress)
-    throw new Error(
-      `Unsupported network: ${chainId}. Please switch to a supported network.`
-    );
-
-  return factoryAddress;
+  if (!chainId) return undefined;
+  return FACTORY_ADDRESSES[chainId];
 }
 
-// ---------- 🔹 1. Create a new prediction pool (UPDATED: Now payable) ----------
+// ---------- 1. Create a new prediction pool ----------
 export function useCreatePredictionPool() {
   const { writeContractAsync } = useWriteContract();
   const factoryAddress = useFactoryAddress();
 
-  /**
-   * Create a prediction pool with initial liquidity
-   * @param tokenPair e.g., "ETH/USD"
-   * @param targetPrice Target price in feed decimals
-   * @param expiry Unix timestamp of expiry
-   * @param rampStart Unix timestamp when fee ramping begins
-   * @param creatorFee Creator fee in basis points (max 1000)
-   * @param initialLiquidityEth Initial liquidity in ETH (min 0.0001 ETH)
-   */
   return async (
     tokenPair: string,
     targetPrice: bigint,
@@ -42,6 +23,9 @@ export function useCreatePredictionPool() {
     creatorFee: bigint,
     initialLiquidityEth: string
   ) => {
+    if (!factoryAddress) {
+      throw new Error("Unsupported network. Please switch to a supported network.");
+    }
     const value = parseEther(initialLiquidityEth);
 
     return await writeContractAsync({
@@ -54,7 +38,7 @@ export function useCreatePredictionPool() {
   };
 }
 
-// ---------- 🔹 2. Get all pools (paginated) - UPDATED with refetch ----------
+// ---------- 2. Get all pools (paginated) ----------
 export function useAllPools(
   offset: bigint = BigInt(0),
   limit: bigint = BigInt(50)
@@ -65,22 +49,25 @@ export function useAllPools(
     abi: PredictionFactoryAbi,
     functionName: "getAllPools",
     args: [offset, limit],
+    query: { enabled: Boolean(factoryAddress) },
   });
 
   return {
     allPools: poolsQuery.data as `0x${string}`[] | undefined,
     isLoading: poolsQuery.isLoading,
+    isSupportedNetwork: Boolean(factoryAddress),
     refetch: poolsQuery.refetch,
   };
 }
 
-// ---------- 🔹 3. Get total number of pools - UPDATED with refetch ----------
+// ---------- 3. Get total number of pools ----------
 export function useAllPoolsCount() {
   const factoryAddress = useFactoryAddress();
   const countQuery = useReadContract({
     address: factoryAddress,
     abi: PredictionFactoryAbi,
     functionName: "getAllPoolsCount",
+    query: { enabled: Boolean(factoryAddress) },
   });
 
   return {
@@ -90,7 +77,7 @@ export function useAllPoolsCount() {
   };
 }
 
-// ---------- 🔹 4. Get pools created by a specific creator (paginated) - UPDATED with refetch ----------
+// ---------- 4. Get pools created by a specific creator (paginated) ----------
 export function useGetPoolsByCreator(
   creator: `0x${string}`,
   offset: bigint = BigInt(0),
@@ -102,6 +89,7 @@ export function useGetPoolsByCreator(
     abi: PredictionFactoryAbi,
     functionName: "getPoolsByCreator",
     args: [creator, offset, limit],
+    query: { enabled: Boolean(factoryAddress && creator) },
   });
 
   return {
@@ -111,7 +99,7 @@ export function useGetPoolsByCreator(
   };
 }
 
-// ---------- 🔹 5. Get number of pools by creator - UPDATED with refetch ----------
+// ---------- 5. Get number of pools by creator ----------
 export function useGetPoolsByCreatorCount(creator: `0x${string}`) {
   const factoryAddress = useFactoryAddress();
   const countQuery = useReadContract({
@@ -119,6 +107,7 @@ export function useGetPoolsByCreatorCount(creator: `0x${string}`) {
     abi: PredictionFactoryAbi,
     functionName: "getPoolsByCreatorCount",
     args: [creator],
+    query: { enabled: Boolean(factoryAddress && creator) },
   });
 
   return {
@@ -128,7 +117,7 @@ export function useGetPoolsByCreatorCount(creator: `0x${string}`) {
   };
 }
 
-// ---------- 🔹 6. Get price feed for a given token pair - UPDATED with refetch ----------
+// ---------- 6. Get price feed for a given token pair ----------
 export function useGetPriceFeed(tokenPair: string) {
   const factoryAddress = useFactoryAddress();
   const feedQuery = useReadContract({
@@ -136,6 +125,7 @@ export function useGetPriceFeed(tokenPair: string) {
     abi: PredictionFactoryAbi,
     functionName: "getPriceFeed",
     args: [tokenPair],
+    query: { enabled: Boolean(factoryAddress && tokenPair) },
   });
 
   return {
@@ -145,13 +135,16 @@ export function useGetPriceFeed(tokenPair: string) {
   };
 }
 
-// ---------- 🔹 7. Set price feed (OWNER only) - No changes ----------
+// ---------- 7. Set price feed (OWNER only) ----------
 export function useSetPriceFeed() {
   const { writeContractAsync } = useWriteContract();
   const factoryAddress = useFactoryAddress();
 
   return {
     setPriceFeed: async (tokenPair: string, feedAddress: `0x${string}`) => {
+      if (!factoryAddress) {
+        throw new Error("Unsupported network. Please switch to a supported network.");
+      }
       return await writeContractAsync({
         address: factoryAddress,
         abi: PredictionFactoryAbi,
@@ -162,13 +155,14 @@ export function useSetPriceFeed() {
   };
 }
 
-// ---------- 🔹 8. Get owner of the factory - UPDATED with refetch ----------
+// ---------- 8. Get owner of the factory ----------
 export function useFactoryOwner() {
   const factoryAddress = useFactoryAddress();
   const ownerQuery = useReadContract({
     address: factoryAddress,
     abi: PredictionFactoryAbi,
     functionName: "owner",
+    query: { enabled: Boolean(factoryAddress) },
   });
 
   return {
@@ -178,35 +172,22 @@ export function useFactoryOwner() {
   };
 }
 
-// ---------- 🔹 9. Check if an address is a valid pool - UPDATED with refetch ----------
-export function useIsPool(poolAddress: `0x${string}`) {
+// ---------- 9. Check if an address is a valid pool ----------
+export function useIsPool(poolAddress?: `0x${string}`) {
   const factoryAddress = useFactoryAddress();
+  const enabled = Boolean(factoryAddress && poolAddress);
   const isPoolQuery = useReadContract({
     address: factoryAddress,
     abi: PredictionFactoryAbi,
     functionName: "isPool",
-    args: [poolAddress],
+    args: poolAddress ? [poolAddress] : undefined,
+    query: { enabled },
   });
 
   return {
     isPool: isPoolQuery.data as boolean | undefined,
-    isLoading: isPoolQuery.isLoading,
+    isLoading: isPoolQuery.isLoading || (enabled && isPoolQuery.data === undefined && !isPoolQuery.isError),
+    isError: isPoolQuery.isError,
     refetch: isPoolQuery.refetch,
-  };
-}
-
-// ---------- 🔹 10. Get minimum initial liquidity required (NEW) - with refetch ----------
-export function useMinInitialLiquidity() {
-  const factoryAddress = useFactoryAddress();
-  const minLiqQuery = useReadContract({
-    address: factoryAddress,
-    abi: PredictionFactoryAbi,
-    functionName: "getMinInitialLiquidity",
-  });
-
-  return {
-    minLiquidity: minLiqQuery.data as bigint | undefined,
-    isLoading: minLiqQuery.isLoading,
-    refetch: minLiqQuery.refetch,
   };
 }

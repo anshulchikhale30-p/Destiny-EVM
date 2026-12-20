@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAccount } from "wagmi";
+import { useAccount, useChainId, useSwitchChain } from "wagmi";
 import { ChainNavigation } from "@/components/layout/ChainNavigation";
 import { Navigation } from "@/components/layout/Navigation";
 import { WalletButton } from "@/components/layout/WalletButton";
@@ -11,6 +11,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { FACTORY_ADDRESSES } from "@/lib/contracts/addresses";
+import { Button } from "@/components/ui/button";
 
 /**
  * Provides the main application layout, displaying navigation and content when the wallet is connected, or prompting the user to connect their wallet otherwise.
@@ -25,9 +27,12 @@ export default function Layout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const { isConnected, status } = useAccount();
+  const chainId = useChainId();
+  const { chains, switchChain, isPending: isSwitching } = useSwitchChain();
   const [walletCheckDone, setWalletCheckDone] = useState(false);
 
   const isReconnecting = status === "connecting" || status === "reconnecting";
+  const isSupportedChain = Boolean(chainId && FACTORY_ADDRESSES[chainId]);
 
   useEffect(() => {
     if (status === "connected") {
@@ -77,6 +82,37 @@ export default function Layout({
             </div>
           </CardHeader>
         </Card>
+      </div>
+    );
+  }
+
+  if (!isSupportedChain) {
+    const supported = chains.filter((c) => FACTORY_ADDRESSES[c.id]);
+    return (
+      <div>
+        <Navigation />
+        <div className="flex flex-col items-center justify-center min-h-[70vh] bg-[#F9F6E6] px-4">
+          <Card className="w-full max-w-md bg-white/80 backdrop-blur-sm shadow-xl">
+            <CardHeader>
+              <CardTitle className="text-2xl text-center">Unsupported network</CardTitle>
+              <CardDescription className="text-center">
+                This app is only deployed on supported test networks. Switch networks to continue.
+              </CardDescription>
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
+                {supported.map((chain) => (
+                  <Button
+                    key={chain.id}
+                    onClick={() => switchChain({ chainId: chain.id })}
+                    disabled={isSwitching}
+                    className="bg-[#BAD8B6] text-black hover:bg-[#9CC499]"
+                  >
+                    Switch to {chain.name}
+                  </Button>
+                ))}
+              </div>
+            </CardHeader>
+          </Card>
+        </div>
       </div>
     );
   }

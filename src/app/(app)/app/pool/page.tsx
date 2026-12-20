@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAccount, useWaitForTransactionReceipt } from "wagmi";
+import { isAddress } from "viem";
 import {
   usePoolMetadata,
   useGetUserShares,
@@ -25,6 +26,7 @@ import {
   usePoolState,
   useUserPosition,
 } from "@/lib/web3/pool";
+import { useIsPool } from "@/lib/web3/factory";
 import NotFoundPool from "@/components/game/NotFoundPool";
 import { TransactionModal } from "@/components/modals";
 import { formatEther } from "viem/utils";
@@ -109,13 +111,17 @@ export default function PoolDetailPage() {
   const [showInfoBanner, setShowInfoBanner] = useState(true);
 
   const searchParams = useSearchParams();
-  const contract = searchParams.get("contract") as `0x${string}` | null;
+  const contractParam = searchParams.get("contract");
+  const contract =
+    contractParam && isAddress(contractParam) ? (contractParam as `0x${string}`) : undefined;
+  const hasValidAddress = Boolean(contract);
+  const { isPool, isLoading: isPoolLoading, isError: isPoolError } = useIsPool(contract);
   const { address: userAddress } = useAccount();
   const router = useRouter();
 
   // ALL HOOKS MUST BE CALLED BEFORE ANY EARLY RETURNS
-  const { metadata, refetch: refetchMetadata } = usePoolMetadata(
-    contract || "0x0000000000000000000000000000000000000000"
+  const { metadata, refetch: refetchMetadata, isLoading: isMetadataLoading, isError: isMetadataError } = usePoolMetadata(
+    isPool ? contract : undefined
   );
 
   const {
@@ -123,8 +129,8 @@ export default function PoolDetailPage() {
     bearShares,
     refetch: refetchShares,
   } = useGetUserShares(
-    contract || "0x0000000000000000000000000000000000000000",
-    userAddress || "0x0000000000000000000000000000000000000000"
+    isPool ? contract : undefined,
+    userAddress
   );
 
   const {
@@ -133,26 +139,26 @@ export default function PoolDetailPage() {
     priceSellBull,
     priceSellBear,
     refetch: refetchPrices,
-  } = useTokenPrices(contract || "0x0000000000000000000000000000000000000000");
+  } = useTokenPrices(isPool ? contract : undefined);
 
   const { state: poolState, refetch: refetchPoolState } = usePoolState(
-    contract || "0x0000000000000000000000000000000000000000"
+    isPool ? contract : undefined
   );
 
   const bullPosition = useUserPosition(
-    contract || "0x0000000000000000000000000000000000000000",
+    isPool ? contract : undefined,
     userAddress,
     "BULL"
   );
 
   const bearPosition = useUserPosition(
-    contract || "0x0000000000000000000000000000000000000000",
+    isPool ? contract : undefined,
     userAddress,
     "BEAR"
   );
 
   const { mint, burn, claimBull, claimBear } = usePoolWrites(
-    contract || "0x0000000000000000000000000000000000000000"
+    isPool ? contract : undefined
   );
 
   const {
@@ -179,10 +185,10 @@ export default function PoolDetailPage() {
   }, [isConfirming, isConfirmed, isErrored, receiptError]);
 
   useEffect(() => {
-    if (!contract) {
+    if (!contractParam) {
       router.push("/app");
     }
-  }, [contract, router]);
+  }, [contractParam, router]);
 
   const isExpired = metadata?.expiry
     ? Number(metadata.expiry) < Math.floor(Date.now() / 1000)
@@ -199,7 +205,7 @@ export default function PoolDetailPage() {
   }, [isExpired, metadata, contract, router]);
 
   // NOW SAFE TO DO EARLY RETURNS
-  if (!contract) {
+  if (!contractParam) {
     return (
       <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center">
         <div className="text-center">
@@ -207,6 +213,43 @@ export default function PoolDetailPage() {
         </div>
       </div>
     );
+  }
+
+  if (!hasValidAddress) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-xl font-semibold text-black mb-2">Invalid pool address</h2>
+          <p className="text-gray-700">The contract address in this link is not a valid Ethereum address.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPoolLoading) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Checking pool...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPoolError) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-xl font-semibold text-black mb-2">Could not load pool</h2>
+          <p className="text-gray-700">There was a problem reading this contract. Please check your network and try again.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPool === false) {
+    return <NotFoundPool />;
   }
 
   const refetchAllData = async () => {
@@ -243,7 +286,9 @@ export default function PoolDetailPage() {
   const priceChangePercent =
     targetPrice > 0 ? ((priceChange / targetPrice) * 100).toFixed(2) : "0.00";
 
-  const currentFee = Number(metadata?.currentFee) / 100;
+  const currentFee = metadata?.currentFee !== undefined && metadata?.currentFee !== null
+    ? Number(metadata.currentFee) / 100
+    : 0;
 
   const getCurrentPrice = () => {
     if (selectedSide === "bull") {
@@ -262,12 +307,14 @@ export default function PoolDetailPage() {
     ? String(metadata.tokenPair)
     : "Loading...";
 
-  const bullWins =
-    metadata?.snapshotPrice && metadata?.targetPrice
-      ? Number(metadata.snapshotPrice) > Number(metadata.targetPrice)
-      : current > targetPrice;
+  const snapshotTaken = Boolean(metadata?.snapshotTaken);
+  const snapshotPriceUSD =
+    metadata?.snapshotPrice !== undefined && metadata?.snapshotPrice !== null
+      ? Number(metadata.snapshotPrice) / 1e8
+      : 0;
+  const bullWins = snapshotTaken ? snapshotPriceUSD > targetPrice : false;
 
-  const userWon = bullWins ? bullShares > 0 : bearShares > 0;
+  const userWon = snapshotTaken && (bullWins ? bullShares > 0 : bearShares > 0);
 
   const handleMint = async () => {
     if (!betAmount || parseFloat(betAmount) <= 0) return;
@@ -352,16 +399,23 @@ export default function PoolDetailPage() {
     setTxError(undefined);
   };
 
-  if (metadata === null) {
-    return <NotFoundPool />;
-  }
-
-  if (!metadata) {
+  if (isMetadataLoading || (!metadata && !isMetadataError)) {
     return (
       <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900 mx-auto"></div>
           <p className="mt-4 text-gray-600">Loading pool data...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isMetadataError || !metadata) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF5] flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-xl font-semibold text-black mb-2">Could not load pool data</h2>
+          <p className="text-gray-700">The pool exists, but its data could not be read right now.</p>
         </div>
       </div>
     );
